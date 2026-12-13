@@ -141,7 +141,7 @@
     file.text().then(function (html) {
       var name = ($('page-name').value.trim() || titleOf(html) || file.name.replace(/\.html?$/i, '')).slice(0, 40) || '이름 없는 페이지';
       var id = newId();
-      if (!LIVE) { busy = false; return showDone(id, name, file.size, html); }
+      if (!LIVE) { busy = false; return say('아직 저장소에 연결되지 않아 올릴 수 없어요. 새로고침한 뒤 다시 시도해 주세요.'); }
       say('올리는 중…');
       return api('pages', { method: 'POST', body: JSON.stringify({ id: id, name: name, html: html }) }).then(function (r) {
         busy = false;
