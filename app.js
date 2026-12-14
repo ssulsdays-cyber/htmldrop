@@ -118,8 +118,12 @@
   }
 
   // ---------- 올리기 ----------
+  var SINGLE_SUB = '이 사이트 안의 세부 주소로 게시되었어요. 링크는 바로 열려요.';
   function showDone(id, name, size, html) {
     var url = pageUrl(id);
+    $('done-title').textContent = '페이지가 게시되었어요!';
+    $('done-sub').textContent = SINGLE_SUB;
+    $('result-list').hidden = true; $('single-card').hidden = false; $('preview').hidden = false;
     $('pub-url').value = url;
     $('preview-url').textContent = url;
     $('open-link').href = LIVE ? url : '#preview';
@@ -130,34 +134,112 @@
     show(true);
   }
 
-  var busy = false;
-  function take(file) {
-    if (!file || busy) return;
-    say('');
-    if (!/\.html?$/i.test(file.name)) return say('HTML 파일(.html)만 올릴 수 있어요.');
-    if (file.size === 0) return say('빈 파일이에요.');
-    if (file.size > MAX_BYTES) return say('파일이 너무 커요. 400KB 이하만 올릴 수 있어요. (지금 ' + fmtSize(file.size) + ')');
-    busy = true;
-    file.text().then(function (html) {
-      var name = ($('page-name').value.trim() || titleOf(html) || file.name.replace(/\.html?$/i, '')).slice(0, 40) || '이름 없는 페이지';
-      var id = newId();
-      if (!LIVE) { busy = false; return say('아직 저장소에 연결되지 않아 올릴 수 없어요. 새로고침한 뒤 다시 시도해 주세요.'); }
-      say('올리는 중…');
-      return api('pages', { method: 'POST', body: JSON.stringify({ id: id, name: name, html: html }) }).then(function (r) {
-        busy = false;
-        if (!r.ok) return say('올리지 못했어요. 잠시 뒤 다시 시도해 주세요. (오류 ' + r.status + ')');
-        say('');
-        addCard(name, id, { html: html, first: true });
-        offset += 1;
-        showDone(id, name, file.size, html);
-      });
-    }).catch(function () { busy = false; say('올리지 못했어요. 인터넷 연결을 확인하고 다시 시도해 주세요.'); });
+  function copyText(text, btn, label) {
+    if (navigator.clipboard) navigator.clipboard.writeText(text).catch(function () {});
+    btn.textContent = '복사됨';
+    setTimeout(function () { btn.textContent = label; }, 1500);
   }
 
-  input.addEventListener('change', function () { take(input.files[0]); });
+  // 여러 파일 결과: 파일마다 주소 또는 건너뛴 이유를 한 줄씩 보여 줍니다.
+  function showResults(results) {
+    var ok = results.filter(function (r) { return r.id; });
+    var list = $('result-list');
+    list.textContent = '';
+    $('done-title').textContent = ok.length ? ok.length + '개 페이지가 게시되었어요!' : '게시된 페이지가 없어요';
+    $('done-sub').textContent = ok.length === results.length ? '모두 이 사이트 안의 세부 주소로 게시되었어요.'
+      : '전체 ' + results.length + '개 중 ' + ok.length + '개가 게시되었고, ' + (results.length - ok.length) + '개는 건너뛰었어요.';
+    results.forEach(function (r) {
+      var row = document.createElement('div');
+      row.style.cssText = 'background:#FFFFFF;border:1px solid ' + (r.id ? '#E4E7EC' : '#F3C9A5') + ';border-radius:14px;padding:14px 16px;display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center';
+      var info = document.createElement('div');
+      info.style.cssText = 'flex:999 1 260px;min-width:0;display:flex;flex-direction:column;gap:4px';
+      var title = document.createElement('div');
+      title.style.cssText = 'font-weight:700;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap';
+      title.textContent = r.id ? r.name : r.file;
+      var sub = document.createElement('div');
+      sub.style.cssText = 'font-size:13px;overflow-wrap:anywhere;color:' + (r.id ? '#5B6270' : '#8A4B00');
+      info.appendChild(title); info.appendChild(sub);
+      row.appendChild(info);
+      if (r.id) {
+        var url = pageUrl(r.id);
+        sub.style.fontFamily = "'Space Grotesk',monospace";
+        sub.textContent = url;
+        var copy = document.createElement('button');
+        copy.type = 'button'; copy.className = 'btn'; copy.textContent = '링크 복사';
+        copy.style.cssText = 'min-height:44px;padding:0 16px;border:0;border-radius:10px;background:#2F5BEA;color:#FFFFFF;font:inherit;font-weight:700;font-size:14px;cursor:pointer';
+        copy.addEventListener('click', function () { copyText(url, copy, '링크 복사'); });
+        var open = document.createElement('a');
+        open.className = 'ghost'; open.href = url; open.target = '_blank'; open.rel = 'noopener'; open.textContent = '열기';
+        open.style.cssText = 'display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border:1px solid #D5DAE3;border-radius:10px;color:#2F343D;text-decoration:none;font-size:14px;box-sizing:border-box';
+        row.appendChild(copy); row.appendChild(open);
+      } else {
+        sub.textContent = '건너뜀: ' + r.error;
+      }
+      list.appendChild(row);
+    });
+    list.hidden = false; $('single-card').hidden = true; $('preview').hidden = true;
+    show(true);
+  }
+
+  function checkFile(file) {
+    if (!/\.html?$/i.test(file.name)) return 'HTML 파일(.html)이 아니에요.';
+    if (file.size === 0) return '빈 파일이에요.';
+    if (file.size > MAX_BYTES) return '400KB를 넘어요. (' + fmtSize(file.size) + ')';
+    return '';
+  }
+
+  // 파일 하나를 올립니다. 결과: { file, name, id, size, html } 또는 { file, error }
+  function uploadOne(file, givenName) {
+    var bad = checkFile(file);
+    if (bad) return Promise.resolve({ file: file.name, error: bad });
+    return file.text().then(function (html) {
+      var name = (givenName || titleOf(html) || file.name.replace(/\.html?$/i, '')).slice(0, 40) || '이름 없는 페이지';
+      var id = newId();
+      return api('pages', { method: 'POST', body: JSON.stringify({ id: id, name: name, html: html }) }).then(function (r) {
+        if (!r.ok) return { file: file.name, error: '저장하지 못했어요. (오류 ' + r.status + ')' };
+        return { file: file.name, name: name, id: id, size: file.size, html: html };
+      });
+    }).catch(function () { return { file: file.name, error: '인터넷 연결 문제로 올리지 못했어요.' }; });
+  }
+
+  var MAX_FILES = 20;
+  var busy = false;
+  function take(fileList) {
+    var files = Array.prototype.slice.call(fileList || []);
+    if (!files.length || busy) return;
+    say('');
+    if (!LIVE) return say('아직 저장소에 연결되지 않아 올릴 수 없어요. 새로고침한 뒤 다시 시도해 주세요.');
+    if (files.length > MAX_FILES) return say('한 번에 ' + MAX_FILES + '개까지 올릴 수 있어요. (지금 ' + files.length + '개)');
+    busy = true;
+    var single = files.length === 1;
+    var given = single ? $('page-name').value.trim() : '';
+    var results = [];
+    // 한 파일씩 차례로 올립니다. 하나가 실패해도 나머지는 계속합니다.
+    var chain = Promise.resolve();
+    files.forEach(function (file, i) {
+      chain = chain.then(function () {
+        say(single ? '올리는 중…' : '올리는 중… (' + (i + 1) + '/' + files.length + ')');
+        return uploadOne(file, given).then(function (r) { results.push(r); });
+      });
+    });
+    chain.then(function () {
+      busy = false;
+      input.value = '';
+      var ok = results.filter(function (r) { return r.id; });
+      // 최신이 맨 앞에 오도록 목록에 추가
+      ok.forEach(function (r) { addCard(r.name, r.id, { html: r.html, first: true }); });
+      offset += ok.length;
+      if (single && !ok.length) return say(results[0].error.replace(/^/, '올리지 못했어요. '));
+      say('');
+      if (single) showDone(ok[0].id, ok[0].name, ok[0].size, ok[0].html);
+      else showResults(results);
+    });
+  }
+
+  input.addEventListener('change', function () { take(input.files); });
   ['dragover', 'dragenter'].forEach(function (t) { dz.addEventListener(t, function (e) { e.preventDefault(); dz.classList.add('over'); }); });
   ['dragleave', 'drop'].forEach(function (t) { dz.addEventListener(t, function (e) { e.preventDefault(); dz.classList.remove('over'); }); });
-  dz.addEventListener('drop', function (e) { take(e.dataTransfer.files[0]); });
+  dz.addEventListener('drop', function (e) { take(e.dataTransfer.files); });
   $('demo-btn').addEventListener('click', function () {
     showDone('a8f3k2zq', 'my-page.html', 12698, '<h1 style="font-family:sans-serif;padding:40px">예시 페이지</h1>');
   });
