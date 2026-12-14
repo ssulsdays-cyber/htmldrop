@@ -202,14 +202,12 @@
     }).catch(function () { return { file: file.name, error: '인터넷 연결 문제로 올리지 못했어요.' }; });
   }
 
-  var MAX_FILES = 20;
   var busy = false;
   function take(fileList) {
     var files = Array.prototype.slice.call(fileList || []);
     if (!files.length || busy) return;
     say('');
     if (!LIVE) return say('아직 저장소에 연결되지 않아 올릴 수 없어요. 새로고침한 뒤 다시 시도해 주세요.');
-    if (files.length > MAX_FILES) return say('한 번에 ' + MAX_FILES + '개까지 올릴 수 있어요. (지금 ' + files.length + '개)');
     busy = true;
     var single = files.length === 1;
     var given = single ? $('page-name').value.trim() : '';
